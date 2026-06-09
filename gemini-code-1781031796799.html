@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="es" class="h-full bg-slate-950 text-slate-100">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Enterprise BI Analytics - Control de Ventas</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #0f172a; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    </style>
+</head>
+<body class="h-full min-h-screen flex flex-col antialiased">
+
+    <header class="border-b border-slate-800 bg-slate-900/50 backdrop-blur sticky top-0 z-50 px-6 py-4 flex items-center justify-between">
+        <div class="flex items-center space-x-3">
+            <div class="bg-indigo-600 p-2 rounded-xl text-white shadow-lg shadow-indigo-600/20">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+            </div>
+            <div>
+                <h1 class="text-lg font-bold text-white tracking-tight">Contax Sales BI</h1>
+                <p class="text-xs text-slate-400">Dashboard Interactivo de Ventas</p>
+            </div>
+        </div>
+        <div class="flex items-center space-x-4">
+            <div class="text-right hidden sm:block">
+                <p class="text-xs text-slate-400">Próxima sincronización</p>
+                <p id="countdown" class="text-sm font-semibold text-indigo-400">Calculando...</p>
+            </div>
+            <button onclick="fetchData()" class="p-2.5 bg-slate-800 hover:bg-slate-700 active:scale-95 transition rounded-xl border border-slate-700 text-slate-300 hover:text-white" title="Sincronizar ahora">
+                <svg id="sync-icon" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 1121.253 8H18"/></svg>
+            </button>
+        </div>
+    </header>
+
+    <main class="flex-1 p-6 space-y-6 max-w-[1600px] w-full mx-auto">
+        
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div class="flex flex-wrap items-center gap-3">
+                <div class="flex flex-col gap-1.5">
+                    <label class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Año</label>
+                    <select id="filter-year" onchange="applyFilters()" class="bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 focus:outline-none focus:border-indigo-500 transition min-w-[120px]"></select>
+                </div>
+                <div class="flex flex-col gap-1.5">
+                    <label class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Mes</label>
+                    <select id="filter-month" onchange="applyFilters()" class="bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 focus:outline-none focus:border-indigo-500 transition min-w-[140px]"></select>
+                </div>
+                <div class="flex flex-col gap-1.5">
+                    <label class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Vendedor</label>
+                    <select id="filter-seller" onchange="applyFilters()" class="bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 focus:outline-none focus:border-indigo-500 transition min-w-[160px]"></select>
+                </div>
+            </div>
+            <div class="text-xs text-slate-500 italic self-end md:self-auto">
+                * Fuente de datos enlazada en tiempo real vía Google Sheets API.
+            </div>
+        </div>
+
+        <div id="loader" class="flex flex-col items-center justify-center py-20 space-y-4">
+            <div class="w-12 h-12 border-4 border-indigo-500/20 border-t-indigo-500 rounded-full animate-spin"></div>
+            <p class="text-slate-400 font-medium animate-pulse text-sm">Extrayendo y modelando matrices comerciales...</p>
+        </div>
+
+        <div id="dashboard-content" class="space-y-6 hidden">
+            
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-md hover:border-slate-700/70 transition duration-300">
+                    <p class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Facturación Total Neto</p>
+                    <h3 id="kpi-total-neto" class="text-2xl font-bold text-white mt-2 tracking-tight">$0</h3>
+                    <div class="flex items-center mt-2 text-emerald-400 text-xs font-medium">
+                        <svg class="w-3.5 h-3.5 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
+                        <span>Monto consolidado</span>
+                    </div>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-md hover:border-slate-700/70 transition duration-300">
+                    <p class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Volumen Transacciones</p>
+                    <h3 id="kpi-total-docs" class="text-2xl font-bold text-white mt-2 tracking-tight">0</h3>
+                    <div class="flex items-center mt-2 text-indigo-400 text-xs font-medium">
+                        <svg class="w-3.5 h-3.5 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                        <span>Documentos emitidos</span>
+                    </div>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-md hover:border-slate-700/70 transition duration-300">
+                    <p class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Ticket Promedio Neto</p>
+                    <h3 id="kpi-ticket-medio" class="text-2xl font-bold text-white mt-2 tracking-tight">$0</h3>
+                    <div class="flex items-center mt-2 text-amber-400 text-xs font-medium">
+                        <svg class="w-3.5 h-3.5 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        <span>Valor medio de venta</span>
+                    </div>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-md hover:border-slate-700/70 transition duration-300">
+                    <p class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Cartera de Clientes Activos</p>
+                    <h3 id="kpi-clientes-unicos" class="text-2xl font-bold text-white mt-2 tracking-tight">0</h3>
+                    <div class="flex items-center mt-2 text-purple-400 text-xs font-medium">
+                        <svg class="w-3.5 h-3.5 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
+                        <span>RUTs únicos con compras</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg lg:col-span-2 flex flex-col justify-between h-[420px]">
+                    <div>
+                        <h4 class="text-sm font-bold text-white tracking-wide">Evolución de Ventas Mensuales</h4>
+                        <p class="text-xs text-slate-400 mt-0.5">Histórico lineal agregado por volumen neto facturado</p>
+                    </div>
+                    <div class="flex-1 mt-4 relative min-h-0">
+                        <canvas id="chart-monthly-trend"></canvas>
+                    </div>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-col justify-between h-[420px]">
+                    <div>
+                        <h4 class="text-sm font-bold text-white tracking-wide">Participación por Vendedor</h4>
+                        <p class="text-xs text-slate-400 mt-0.5">Distribución porcentual del total neto recaudado</p>
+                    </div>
+                    <div class="flex-1 mt-4 relative min-h-0 flex items-center justify-center">
+                        <canvas id="chart-seller-share"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-col justify-between h-[420px]">
+                    <div>
+                        <h4 class="text-sm font-bold text-white tracking-wide">Volumen por Tipo de Documento</h4>
+                        <p class="text-xs text-slate-400 mt-0.5">Distribución y recuento de transacciones por tdoc</p>
+                    </div>
+                    <div class="flex-1 mt-4 relative min-h-0">
+                        <canvas id="chart-tdoc-bar"></canvas>
+                    </div>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg lg:col-span-2 flex flex-col h-[420px]">
+                    <div class="mb-4">
+                        <h4 class="text-sm font-bold text-white tracking-wide">Desglose de Últimas Transacciones</h4>
+                        <p class="text-xs text-slate-400 mt-0.5">Visualización detallada en tiempo real de registros procesados</p>
+                    </div>
+                    <div class="flex-1 overflow-auto custom-scrollbar border border-slate-800/80 rounded-xl bg-slate-950">
+                        <table class="w-full text-left text-xs border-collapse">
+                            <thead class="bg-slate-900 text-slate-300 sticky top-0 border-b border-slate-800 z-10">
+                                <tr>
+                                    <th class="p-3 font-semibold tracking-wider uppercase text-center">Tipo</th>
+                                    <th class="p-3 font-semibold tracking-wider uppercase">N° Doc</th>
+                                    <th class="p-3 font-semibold tracking-wider uppercase">Cliente</th>
+                                    <th class="p-3 font-semibold tracking-wider uppercase text-center">Vendedor</th>
+                                    <th class="p-3 font-semibold tracking-wider uppercase text-center">Fecha</th>
+                                    <th class="p-3 font-semibold tracking-wider uppercase text-right">Monto Neto</th>
+                                </tr>
+                            </thead>
+                            <tbody id="table-ledger-body" class="divide-y divide-slate-800 text-slate-400">
+                                </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <footer class="mt-auto border-t border-slate-800 bg-slate-950/60 py-4 text-center text-xs text-slate-500">
+        &copy; 2026 Contax Enterprise BI. Desarrollado con Tailwind Engine v4, Chart.js & SheetJS Matrix Framework.
+    </footer>
+
+    <script>
+        // URL pública de exportación CSV del Google Sheet provisto
+        const SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/1Rqb67kMZ5bQUww-XRRFokGUdUB0vfiUEw9HGR2_hZB4/export?format=csv";
+        
+        let rawDataset = [];
+        let instancesOfCharts = {};
+        let syncTimerInterval = null;
+        const REFRESH_RATE_MS = 60 * 60 * 1000; // 60 Minutos exactos
+
+        document.addEventListener("DOMContentLoaded", () => {
+            fetchData();
+            startCountdownTimer(REFRESH_RATE_MS);
+        });
+
+        // Extractor Asíncronico utilizando Streams Binarios + SheetJS parser
+        async function fetchData() {
+            const icon = document.getElementById("sync-icon");
+            if(icon) icon.classList.add("animate-spin");
+            
+            try {
+                const response = await fetch(SHEET_CSV_URL);
+                if (!response.ok) throw new Error("Error en enlace de red con Google API Docs Stack.");
+                
+                const arrayBuffer = await response.arrayBuffer();
+                const workbook = XLSX.read(new Uint8Array(arrayBuffer), { type: 'array', cellDates: true });
+                const mainSheetName = workbook.SheetNames[0];
+                const rawJson = XLSX.utils.sheet_to_json(workbook.Sheets[mainSheetName]);
+                
+                // Normalización de Estructuras de Datos
+                rawDataset = rawJson.map(row => ({
+                    tdoc: String(row.tdoc || '').trim(),
+                    numdoc: String(row.numdoc || '').trim(),
+                    cliente: String(row.cliente || row.Cliente || '').trim(),
+                    vendedor: String(row.vendedor || row.Vendedor || '').trim(),
+                    fecha: row.fecha || '',
+                    mes: String(row.Mes || row.mes || '').trim().toLowerCase(),
+                    anio: String(row.Año || row.anio || row.year || '').trim(),
+                    tot_neto: parseFloat(String(row.tot__neto || row.total || 0).replace(/[^0-9.-]+/g,"")) || 0
+                })).filter(item => item.tot_neto !== 0 || item.cliente !== '');
+
+                initializeFilterSelectors();
+                applyFilters();
+                
+                document.getElementById("loader").classList.add("hidden");
+                document.getElementById("dashboard-content").classList.remove("hidden");
+            } catch (err) {
+                console.error("Dashboard Engine Fatal Crash:", err);
+                alert("Hubo un percance obteniendo los datos desde Google Sheets. Verifica los permisos compartidos.");
+            } finally {
+                if(icon) icon.classList.remove("animate-spin");
+            }
+        }
+
+        // Sembrador dinámico de selects de filtrado multidimensional
+        function initializeFilterSelectors() {
+            const yearSelect = document.getElementById("filter-year");
+            const monthSelect = document.getElementById("filter-month");
+            const sellerSelect = document.getElementById("filter-seller");
+
+            const cachedYear = yearSelect.value;
+            const cachedMonth = monthSelect.value;
+            const cachedSeller = sellerSelect.value;
+
+            // Extraer colecciones únicas ordenadas
+            const clearYears = [...new Set(rawDataset.map(d => d.anio))].filter(Boolean).sort();
+            const clearMonths = [...new Set(rawDataset.map(d => d.mes))].filter(Boolean);
+            const clearSellers = [...new Set(rawDataset.map(d => d.vendedor))].filter(Boolean).sort();
+
+            // Meses ordenados lógicamente de calendario
+            const calendarMap = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+            clearMonths.sort((a,b) => calendarMap.indexOf(a) - calendarMap.indexOf(b));
+
+            // Inyecciones HTML de opciones por defecto
+            yearSelect.innerHTML = `<option value="ALL">Todos los Años</option>` + clearYears.map(y => `<option value="${y}">${y}</option>`).join('');
+            monthSelect.innerHTML = `<option value="ALL">Todos los Meses</option>` + clearMonths.map(m => `<option value="${m}">${m.charAt(0).toUpperCase() + m.slice(1)}</option>`).join('');
+            sellerSelect.innerHTML = `<option value="ALL">Todos los Vendedores</option>` + clearSellers.map(v => `<option value="${v}">${v}</option>`).join('');
+
+            // Restaurar estados previos de filtros si existen
+            if(clearYears.includes(cachedYear)) yearSelect.value = cachedYear;
+            if(clearMonths.includes(cachedMonth)) monthSelect.value = cachedMonth;
+            if(clearSellers.includes(cachedSeller)) sellerSelect.value = cachedSeller;
+        }
+
+        // Motor de filtrado y agregación métrica en cascada
+        function applyFilters() {
+            const targetYear = document.getElementById("filter-year").value;
+            const targetMonth = document.getElementById("filter-month").value;
+            const targetSeller = document.getElementById("filter-seller").value;
+
+            const structuredDataset = rawDataset.filter(item => {
+                const checkYear = (targetYear === "ALL" || item.anio === targetYear);
+                const checkMonth = (targetMonth === "ALL" || item.mes === targetMonth);
+                const checkSeller = (targetSeller === "ALL" || item.vendedor === targetSeller);
+                return checkYear && checkMonth && checkSeller;
+            });
+
+            renderKPIArchitecture(structuredDataset);
+            renderChartsArchitecture(structuredDataset);
+            renderTableLedger(structuredDataset);
+        }
+
+        // Renderizador de Bloques Numéricos de Alta Densidad (KPI Cards)
+        function renderKPIArchitecture(data) {
+            const sumNeto = data.reduce((acc, curr) => acc + curr.tot_neto, 0);
+            const documentsCount = data.length;
+            const averageTicket = documentsCount > 0 ? (sumNeto / documentsCount) : 0;
+            const uniqueClients = [...new Set(data.map(d => d.cliente))].length;
+
+            document.getElementById("kpi-total-neto").innerText = new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(sumNeto);
+            document.getElementById("kpi-total-docs").innerText = new Intl.NumberFormat('es-CL').format(documentsCount);
+            document.getElementById("kpi-ticket-medio").innerText = new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(averageTicket);
+            document.getElementById("kpi-clientes-unicos").innerText = new Intl.NumberFormat('es-CL').format(uniqueClients);
+        }
+
+        // Generador Gráfico Multimodal (Chart.js Engine)
+        function renderChartsArchitecture(data) {
+            // Destruir instancias gráficas previas para prevenir fugas de memoria o solapamiento visual
+            if (instancesOfCharts.monthly) instancesOfCharts.monthly.destroy();
+            if (instancesOfCharts.seller) instancesOfCharts.seller.destroy();
+            if (instancesOfCharts.tdoc) instancesOfCharts.tdoc.destroy();
+
+            // 1. Agregador Temporal para Gráfico de Tendencia Mensual
+            const calendarOrderedMonths = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+            let aggregationMonthly = {};
+            
+            data.forEach(item => {
+                if(!item.mes) return;
+                const indexKey = item.anio ? `${item.mes} ${item.anio}` : item.mes;
+                if(!aggregationMonthly[indexKey]) {
+                    aggregationMonthly[indexKey] = { label: item.mes.charAt(0).toUpperCase() + item.mes.slice(1) + (item.anio ? ` ${item.anio}` : ''), amount: 0, sortIdx: calendarOrderedMonths.indexOf(item.mes) + (parseInt(item.anio || 0) * 12) };
+                }
+                aggregationMonthly[indexKey].amount += item.tot_neto;
+            });
+
+            const sortedMonthlyNodes = Object.values(aggregationMonthly).sort((a,b) => a.sortIdx - b.sortIdx);
+
+            const ctxLine = document.getElementById('chart-monthly-trend').getContext('2d');
+            instancesOfCharts.monthly = new Chart(ctxLine, {
+                type: 'line',
+                data: {
+                    labels: sortedMonthlyNodes.map(n => n.label),
+                    datasets: [{
+                        label: 'Ventas Netas',
+                        data: sortedMonthlyNodes.map(n => n.amount),
+                        borderColor: '#6366f1',
+                        backgroundColor: 'rgba(99, 102, 241, 0.06)',
+                        borderWidth: 3,
+                        fill: true,
+                        tension: 0.35,
+                        pointBackgroundColor: '#6366f1',
+                        pointHoverRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        y: { grid: { color: '#1e293b' }, ticks: { color: '#94a3b8', font: { size: 10 } } },
+                        x: { grid: { display: false }, ticks: { color: '#94a3b8', font: { size: 10 } } }
+                    }
+                }
+            });
+
+            // 2. Agregador Porcentual para Gráfico de Torta/Dona (Vendedores)
+            let aggregationSellers = {};
+            let globalTotalSum = 0;
+            data.forEach(item => {
+                if(!item.vendedor) return;
+                aggregationSellers[item.vendedor] = (aggregationSellers[item.vendedor] || 0) + item.tot_neto;
+                globalTotalSum += item.tot_neto;
+            });
+
+            const sortedSellers = Object.entries(aggregationSellers).sort((a,b) => b[1] - a[1]);
+
+            const ctxDonut = document.getElementById('chart-seller-share').getContext('2d');
+            instancesOfCharts.seller = new Chart(ctxDonut, {
+                type: 'doughnut',
+                data: {
+                    labels: sortedSellers.map(s => s[0]),
+                    datasets: [{
+                        data: sortedSellers.map(s => s[1]),
+                        backgroundColor: ['#6366f1', '#a855f7', '#ec4899', '#f43f5e', '#e2e8f0', '#3b82f6', '#10b981', '#f59e0b'],
+                        borderWidth: 4,
+                        borderColor: '#0f172a'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { position: 'bottom', labels: { color: '#cbd5e1', boxWidth: 12, font: { size: 11 } } },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const value = context.raw;
+                                    const percentage = globalTotalSum > 0 ? ((value / globalTotalSum) * 100).toFixed(
